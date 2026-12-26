@@ -60,14 +60,14 @@ describe("books.ts — mapa OpenBible → USFM", () => {
 describe("parseXrefs — expansão e determinismo", () => {
   it("verso único → uma edge kind:'tsk'", () => {
     const { edges } = parseXrefs(tsv("Gen.1.1\tExod.31.18\t-38"));
-    expect(edges).toEqual([{ sourceId: "GEN_1_1", targetId: "EXO_31_18", kind: "tsk" }]);
+    expect(edges).toEqual([{ sourceId: "GEN_1_1", targetId: "EXO_31_18", kind: "tsk", votes: -38 }]);
   });
 
   it("range intra-capítulo → uma edge por verso (Ps.148.4-Ps.148.5 → 2)", () => {
     const { edges, stats } = parseXrefs(tsv("Gen.1.1\tPs.148.4-Ps.148.5\t59"));
     expect(edges).toEqual([
-      { sourceId: "GEN_1_1", targetId: "PSA_148_4", kind: "tsk" },
-      { sourceId: "GEN_1_1", targetId: "PSA_148_5", kind: "tsk" },
+      { sourceId: "GEN_1_1", targetId: "PSA_148_4", kind: "tsk", votes: 59 },
+      { sourceId: "GEN_1_1", targetId: "PSA_148_5", kind: "tsk", votes: 59 },
     ]);
     expect(stats.edges).toBe(2);
     expect(stats.deferredRanges).toBe(0);
@@ -77,14 +77,14 @@ describe("parseXrefs — expansão e determinismo", () => {
     const { edges, deferredRanges } = parseXrefs(tsv("Matt.1.1\tGen.11.32-Gen.12.1\t3"));
     expect(edges).toHaveLength(0);
     expect(deferredRanges).toEqual([
-      { sourceId: "MAT_1_1", targetStartId: "GEN_11_32", targetEndId: "GEN_12_1" },
+      { sourceId: "MAT_1_1", targetStartId: "GEN_11_32", targetEndId: "GEN_12_1", votes: 3 },
     ]);
   });
 
   it("range inter-livro → deferredRange", () => {
     const { deferredRanges } = parseXrefs(tsv("Num.3.1\tLev.27.34-Num.1.1\t2"));
     expect(deferredRanges).toEqual([
-      { sourceId: "NUM_3_1", targetStartId: "LEV_27_34", targetEndId: "NUM_1_1" },
+      { sourceId: "NUM_3_1", targetStartId: "LEV_27_34", targetEndId: "NUM_1_1", votes: 2 },
     ]);
   });
 
@@ -108,6 +108,13 @@ describe("parseXrefs — expansão e determinismo", () => {
     );
     expect(stats.edges).toBe(2); // PSA_148_4 aparece uma só vez
     expect(edges.filter((e) => e.targetId === "PSA_148_4")).toHaveLength(1);
+  });
+
+  it("par repetido com votos diferentes: vale o maior, em qualquer ordem de linha (ADR-011)", () => {
+    const rows = ["Gen.1.1\tPs.148.4-Ps.148.5\t59", "Gen.1.1\tPs.148.4\t80"];
+    const direct = parseXrefs(tsv(...rows)).edges;
+    expect(direct.map((e) => e.votes)).toEqual([80, 59]);
+    expect(parseXrefs(tsv(...[...rows].reverse())).edges).toEqual(direct);
   });
 
   it("ordem canônica total e estável (livro → capítulo → verso)", () => {
@@ -192,15 +199,15 @@ const dataDir = process.env["DATA_DIR"] ?? path.join(repoRoot, "data");
 const XREFS_FILE = path.join(dataDir, "sources", "openbible-xrefs", "cross_references.txt");
 const hasFile = existsSync(XREFS_FILE);
 
-/** sha256 do membro `cross_references.txt` do zip pinado `openbible-xrefs` (9beb9c…). */
-const XREFS_SHA256 = "50b59ef73efcd73da53d6140ca7fc0eb515e9fa3148211b2d723d687a2f36e01";
+/** sha256 do membro `cross_references.txt` do zip pinado `openbible-xrefs` (eb555c…). */
+const XREFS_SHA256 = "fdaae096aa1b1b4662031b035f4b616d2f9d71390407379f1a01322b4cbae5f7";
 /** Contagens atreladas ao sha256 acima (âncoras ADR-008). */
 const EXPECTED = {
   dataLines: 344799,
   edges: 605485,
   selfLoops: 64,
   deferredRanges: 655,
-  negativeVoteLines: 1248,
+  negativeVoteLines: 1166,
   discardedOutOfCanon: 0,
 } as const;
 /** sha256 da saída ordenada (`${sourceId}\t${targetId}\n`) — pino de determinismo. */

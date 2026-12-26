@@ -9,6 +9,7 @@
     "test": "vitest run --passWithNoTests",
     "typecheck": "tsc --noEmit",
     "build:canonical": "tsx src/load/build-canonical.ts",
+    "build:edges": "tsx src/load/build-edges.ts",
     "embed:batch": "tsx src/load/embed.ts",
     "load:postgres": "tsx src/load/postgres.ts"
   },

@@ -103,12 +103,16 @@ function sha256File(filePath: string): string {
  *   verificação aqui é o melhor esforço possível dado o formato REAL do
  *   manifest — reportado em `notes` do nó, não uma limitação inventada.
  *
+ * `sourceKeys` restringe a verificação às fontes que o build chamador de fato lê
+ * (default: todas) — usado por `build-edges.ts`.
+ *
  * Explode com TODAS as divergências agregadas numa única mensagem (nunca só a
  * primeira) — depuração de um re-download parcial não deveria exigir rodar o
  * build várias vezes só para descobrir o próximo arquivo divergente.
  */
 export function verifySourceManifest(
   sourcesDir: string,
+  sourceKeys: readonly (typeof USED_SOURCES)[number][] = USED_SOURCES,
 ): readonly (readonly [string, SourceProvenance])[] {
   const manifestPath = path.join(sourcesDir, "manifest.json");
   if (!existsSync(manifestPath)) {
@@ -122,7 +126,7 @@ export function verifySourceManifest(
   const provenance: [string, SourceProvenance][] = [];
   const problems: string[] = [];
 
-  for (const key of USED_SOURCES) {
+  for (const key of sourceKeys) {
     const entry = manifest.sources[key];
     if (entry === undefined) {
       problems.push(`fonte "${key}" ausente de manifest.json`);
@@ -359,14 +363,14 @@ export function buildCanonical(options: BuildCanonicalOptions): BuildCanonicalRe
 
 // --- CLI --------------------------------------------------------------------
 
-function resolveDataDir(): string {
+export function resolveDataDir(): string {
   const fromEnv = process.env["DATA_DIR"];
   if (fromEnv !== undefined && fromEnv.length > 0) return path.resolve(fromEnv);
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
   return path.join(repoRoot, "data");
 }
 
-function resolveOutDir(dataDir: string): string {
+export function resolveOutDir(dataDir: string): string {
   const fromEnv = process.env["OUT_DIR"];
   if (fromEnv !== undefined && fromEnv.length > 0) return path.resolve(fromEnv);
   return path.join(dataDir, "canonical");

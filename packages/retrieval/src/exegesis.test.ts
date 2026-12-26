@@ -71,6 +71,7 @@ describe.skipIf(!databaseUp)("getExegesis — integração real (banco de teste 
 
     await sql.begin((tx) => tx.unsafe(readMigration("0000_init.sql")));
     await sql.begin((tx) => tx.unsafe(readMigration("0001_original_words_edition.sql")));
+    await sql.begin((tx) => tx.unsafe(readMigration("0002_phase2_retrieval.sql")));
 
     // --- fixture sintética (mock, marcada — nunca dado teológico real) -----
     // `OBA_1_2` é sintético com `canon_status='deuterocanonical'` só para exercitar o hard filter —

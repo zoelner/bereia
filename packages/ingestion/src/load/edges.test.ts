@@ -39,12 +39,12 @@ function mv(book: UsfmBook, chapter: number, verse: number): CanonicalVerse {
   };
 }
 
-function edge(source: string, target: string): Edge {
-  return { sourceId: cid(source), targetId: cid(target), kind: "tsk" };
+function edge(source: string, target: string, votes = 1): Edge {
+  return { sourceId: cid(source), targetId: cid(target), kind: "tsk", votes };
 }
 
-function deferred(source: string, start: string, end: string): XrefDeferredRange {
-  return { sourceId: cid(source), targetStartId: cid(start), targetEndId: cid(end) };
+function deferred(source: string, start: string, end: string, votes = 1): XrefDeferredRange {
+  return { sourceId: cid(source), targetStartId: cid(start), targetEndId: cid(end), votes };
 }
 
 /**
@@ -176,6 +176,42 @@ describe("buildEdges — self-loops e descarte OQ-4", () => {
   });
 });
 
+describe("buildEdges — votos (ADR-011)", () => {
+  it("alvo expandido herda o voto do range; voto negativo é preservado", () => {
+    const { edges } = buildEdges({
+      edges: [edge("GEN_1_1", "GEN_1_2", -3)],
+      deferredRanges: [deferred("GEN_1_1", "PSA_3_1", "PSA_3_2", 7)],
+      inventory: MOCK_MASTER,
+    });
+    expect(edges).toEqual([
+      edge("GEN_1_1", "GEN_1_2", -3),
+      edge("GEN_1_1", "PSA_3_1", 7),
+      edge("GEN_1_1", "PSA_3_2", 7),
+    ]);
+  });
+
+  it("mesmo par com votos diferentes: vale o maior, seja qual for a origem", () => {
+    const votesOf = (direct: number, range: number): number | null | undefined =>
+      buildEdges({
+        edges: [edge("GEN_1_1", "PSA_3_1", direct)],
+        deferredRanges: [deferred("GEN_1_1", "PSA_3_1", "PSA_3_2", range)],
+        inventory: MOCK_MASTER,
+      }).edges.find((e) => e.targetId === "PSA_3_1")?.votes;
+    expect(votesOf(9, 2)).toBe(9);
+    expect(votesOf(2, 9)).toBe(9);
+  });
+
+  it("edge sem voto vinda do parser EXPLODE", () => {
+    expect(() =>
+      buildEdges({
+        edges: [{ ...edge("GEN_1_1", "GEN_1_2"), votes: null }],
+        deferredRanges: [],
+        inventory: MOCK_MASTER,
+      }),
+    ).toThrow(/sem voto/);
+  });
+});
+
 describe("buildEdges — dedupe, determinismo e FK", () => {
   it("dedupe determinístico: direto e expandido que colidem colapsam num par", () => {
     const { edges, stats } = buildEdges({
@@ -233,10 +269,10 @@ const hasAll = Object.values(FILES).every((f) => existsSync(f));
 
 const sha256 = (buf: Buffer | string): string => createHash("sha256").update(buf).digest("hex");
 
-/** sha256 do `cross_references.txt` pinado (membro do zip `openbible-xrefs`, 9beb9c…). */
-const XREFS_SHA256 = "50b59ef73efcd73da53d6140ca7fc0eb515e9fa3148211b2d723d687a2f36e01";
+/** sha256 do `cross_references.txt` pinado (membro do zip `openbible-xrefs`, eb555c…). */
+const XREFS_SHA256 = "fdaae096aa1b1b4662031b035f4b616d2f9d71390407379f1a01322b4cbae5f7";
 /** sha256 do `manifest.json` — pina a KJV (inventário-mestre) e as demais fontes (âncora ADR-008). */
-const MANIFEST_SHA256 = "ccc319094d9c7503609ae9de849f9991a8d5ce97c5c8cefbbc1b362c256c83a6";
+const MANIFEST_SHA256 = "46b50a1ea8d1dc154869ac62d257483dac1ecc7fb751eadf7dde8802c789017d";
 
 /**
  * Números EXATOS atrelados aos dois sha256 acima (levantados do dado real).
@@ -332,6 +368,14 @@ describe.skipIf(!hasAll)("integração real — build de edges (fontes pinadas)"
   it("saída determinística: sha256 das edges finais ordenadas bate o pino", () => {
     const blob = result.edges.map((e) => `${e.sourceId}\t${e.targetId}\n`).join("");
     expect(sha256(blob)).toBe(FINAL_EDGES_SHA256);
+  });
+
+  it("votos: âncoras conferidas à mão contra o dado bruto (MAT_5_39)", () => {
+    // Linhas brutas: `1Thess.5.15 27`, `Rom.12.17-Rom.12.19 20`, `Mic.5.1 -1`.
+    const votes = new Map(result.edges.filter((e) => e.sourceId === "MAT_5_39").map((e) => [e.targetId, e.votes]));
+    expect(votes.get(cid("1TH_5_15"))).toBe(27);
+    expect(votes.get(cid("ROM_12_18"))).toBe(20); // miolo do range herda o voto
+    expect(votes.get(cid("MIC_5_1"))).toBe(-1);
   });
 
   it("re-run é idêntico (determinismo de produto)", () => {

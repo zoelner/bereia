@@ -88,7 +88,7 @@ function mockStrong(id: string, over: Partial<StrongsEntry> = {}): StrongsEntry 
 }
 
 function mockEdge(sourceId: string, targetId: string): Edge {
-  return { sourceId, targetId, kind: "tsk" };
+  return { sourceId, targetId, kind: "tsk", votes: -2 };
 }
 
 const MOCK_VERSES: CanonicalVerse[] = [mockVerse("GEN_1_1"), mockVerse("GEN_1_2"), mockVerse("EXO_1_1")];
@@ -409,10 +409,10 @@ describe.skipIf(!databaseUp)("integração real — load Postgres (banco de test
       `;
       expect(wordsWithStrongs.map((w) => w.strong_id).sort()).toEqual(["H0001", "H0002"]);
 
-      const edges = await verifier<{ source_id: string; target_id: string; kind: string }[]>`
-        SELECT source_id, target_id, kind FROM edges
+      const edges = await verifier<{ source_id: string; target_id: string; kind: string; votes: number | null }[]>`
+        SELECT source_id, target_id, kind, votes FROM edges
       `;
-      expect(edges).toEqual([{ source_id: "GEN_1_1", target_id: "EXO_1_1", kind: "tsk" }]);
+      expect(edges).toEqual([{ source_id: "GEN_1_1", target_id: "EXO_1_1", kind: "tsk", votes: -2 }]);
     },
   );
 

@@ -311,7 +311,7 @@ const hasAll = Object.values(FILES).every((f) => existsSync(f));
  * ESTAS fontes pinadas. Se o manifest mudar (fonte re-baixada/atualizada) o
  * hash quebra ANTES de a suíte assertar contagens estagnadas.
  */
-const MANIFEST_SHA256 = "ccc319094d9c7503609ae9de849f9991a8d5ce97c5c8cefbbc1b362c256c83a6";
+const MANIFEST_SHA256 = "46b50a1ea8d1dc154869ac62d257483dac1ecc7fb751eadf7dde8802c789017d";
 
 /** Todas as tradições seguem a versificação hebraica do AT — ver nota de topo de verses.ts. */
 const TRADITION = "Hebrew";

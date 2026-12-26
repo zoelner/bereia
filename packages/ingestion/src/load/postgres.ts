@@ -22,7 +22,8 @@
  * convenção adotada aqui é aplicar os `.sql` de `packages/core/drizzle/`
  * diretamente, cada um guardado por uma checagem de existência do artefato
  * que cria (`canonical_verses` para `0000_init.sql`, a coluna
- * `original_words.edition` para `0001_original_words_edition.sql`) — uma
+ * `original_words.edition` para `0001_original_words_edition.sql`, `edges.votes`
+ * para `0002_phase2_retrieval.sql`) — uma
  * segunda execução não tenta recriar o que já existe. Este módulo NÃO gera
  * migration nova nem edita as existentes (fora do escopo do N10).
  *
@@ -357,8 +358,8 @@ const ORIGINAL_WORDS_COLUMNS = [
   "edition",
 ] as const;
 
-const EDGES_COLUMNS = ["source_id", "target_id", "kind"] as const;
-const EDGES_CASTS = { kind: "edge_kind" } as const;
+const EDGES_COLUMNS = ["source_id", "target_id", "kind", "votes"] as const;
+const EDGES_CASTS = { kind: "edge_kind", votes: "integer" } as const;
 
 function canonicalVerseRow(verse: CanonicalVerse): SqlRow {
   return [verse.id, verse.book, verse.chapter, verse.verse, verse.canonStatus, verse.theologicalCategory];
@@ -389,7 +390,7 @@ function originalWordRow(word: OriginalWord): SqlRow {
 }
 
 function edgeRow(edge: Edge): SqlRow {
-  return [edge.sourceId, edge.targetId, edge.kind];
+  return [edge.sourceId, edge.targetId, edge.kind, edge.votes];
 }
 
 // --- migrations (aplicação idempotente dos .sql existentes em core/drizzle) -
@@ -490,6 +491,16 @@ export async function loadPostgres(options: LoadPostgresOptions): Promise<LoadPo
     `;
     if (editionColumnCheck[0]?.exists !== true) {
       await sql.begin((tx) => tx.unsafe(readMigrationFile(migrationsDir, "0001_original_words_edition.sql")));
+    }
+
+    const phase2Check = await sql<{ exists: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'edges' AND column_name = 'votes'
+      ) AS exists
+    `;
+    if (phase2Check[0]?.exists !== true) {
+      await sql.begin((tx) => tx.unsafe(readMigrationFile(migrationsDir, "0002_phase2_retrieval.sql")));
     }
 
     // --- apaga + regrava numa única transação (idempotente) -----------------

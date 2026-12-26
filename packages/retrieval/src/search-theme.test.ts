@@ -200,6 +200,7 @@ describe.skipIf(!databaseUp)("searchByTheme — integração real (banco de test
 
     await sql.begin((tx) => tx.unsafe(readMigration("0000_init.sql")));
     await sql.begin((tx) => tx.unsafe(readMigration("0001_original_words_edition.sql")));
+    await sql.begin((tx) => tx.unsafe(readMigration("0002_phase2_retrieval.sql")));
 
     // --- fixture sintética (mock, marcada — nunca dado teológico real) -----
     // Geometria: eixo 0 é a direção da query. `OBA_1_1` tem 2 traduções no

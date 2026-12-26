@@ -75,11 +75,11 @@
     "openbible-xrefs": {
       "file": "openbible-xrefs/cross-references.zip",
       "url": "https://a.openbible.info/data/cross-references.zip",
-      "sha256": "9beb9c3eac58c9709f9a53861e9d42317d7b98da74e827c5e7090719294ed831",
-      "upstreamDataDate": "2026-07-20",
+      "sha256": "eb555c29fd4e27c1c6bde5c8271a20147e834ba9dcdba93101ae8b36aca49192",
+      "upstreamDataDate": "2026-12-21",
       "license": "CC BY 4.0",
       "attribution": "OpenBible.info Cross References (www.openbible.info)",
-      "downloadedAt": "2026-07-21"
+      "downloadedAt": "2026-12-26"
     },
     "eng-web": {
       "file": "eng-web/engwebp_usfx.zip",

@@ -478,6 +478,7 @@ describe.skipIf(!databaseUp)("eval.test — harness de ponta a ponta contra o mo
 
     await sql.begin((tx) => tx.unsafe(readMigration("0000_init.sql")));
     await sql.begin((tx) => tx.unsafe(readMigration("0001_original_words_edition.sql")));
+    await sql.begin((tx) => tx.unsafe(readMigration("0002_phase2_retrieval.sql")));
 
     // --- fixture sintética AUTOCONSISTENTE (mock, marcada — zero teologia) ---
     // Um verso por `expectedId` que aparece no mock, mais 1 distrator KJV

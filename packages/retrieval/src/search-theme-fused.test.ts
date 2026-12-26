@@ -154,6 +154,7 @@ async function createEphemeralDatabase(prefix: string): Promise<{ sql: postgres.
   const sql = postgres(url.toString(), { max: 4 });
   await sql.begin((tx) => tx.unsafe(readMigration("0000_init.sql")));
   await sql.begin((tx) => tx.unsafe(readMigration("0001_original_words_edition.sql")));
+  await sql.begin((tx) => tx.unsafe(readMigration("0002_phase2_retrieval.sql")));
   return { sql, dbName };
 }
 

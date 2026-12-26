@@ -34,10 +34,10 @@ import { openbibleBookToUsfm } from "./books.js";
  *   `to = Gen.1.1-Gen.1.3` a partir de `Gen.1.2`) são **mantidos e contados**;
  *   a remoção é responsabilidade de N7 (plano §4). São edges válidas segundo
  *   `edgeSchema` (source == target, ambos ids válidos).
- * - **Votos (OQ-3):** `edgeSchema` não tem coluna de peso; carregamos TODAS as
- *   edges sem voto (inclusive voto negativo — curadoria depois). O voto é lido
- *   e VALIDADO (coluna deve existir e ser inteiro) mas descartado; linhas com
- *   voto negativo são apenas contadas em `stats`.
+ * - **Votos (ADR-011, revisa OQ-3):** o voto da linha é PRESERVADO em `votes`,
+ *   e TODAS as edges são carregadas (inclusive voto negativo — filtrar é papel
+ *   do retrieval). Num range, cada verso de destino herda o voto da linha. Se o
+ *   mesmo par vier de mais de uma linha, vale o MAIOR voto (`keepHighestVote`).
  * - **Descarte fora-do-cânon (OQ-4):** endpoint cujo livro seja
  *   deuterocanônico conhecido é descartado com estatística; o parse **FALHA** se
  *   a taxa de descarte passar do teto (`DEFAULT_DISCARD_CEILING`, ~0,5%). No
@@ -58,6 +58,8 @@ export interface XrefDeferredRange {
   targetStartId: CanonicalId;
   /** Verso final do range de destino (âncora `end`). */
   targetEndId: CanonicalId;
+  /** Voto da linha do range — herdado por cada verso expandido. */
+  votes: number;
 }
 
 export interface XrefStats {
@@ -69,7 +71,7 @@ export interface XrefStats {
   selfLoops: number;
   /** Ranges inter-capítulo/inter-livro delegados a N7. */
   deferredRanges: number;
-  /** Linhas cujo voto era negativo (informativo; voto é descartado — OQ-3). */
+  /** Linhas cujo voto era negativo (informativo; as edges são mantidas). */
   negativeVoteLines: number;
   /** Linhas descartadas por endpoint fora do cânon de 66 (OQ-4). */
   discardedOutOfCanon: number;
@@ -150,6 +152,15 @@ function compareKeys(a: [number, number, number], b: [number, number, number]): 
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 }
 
+/**
+ * Registra `votes` para `key`, mantendo o MAIOR valor se a chave já existir.
+ * Comutativo: o resultado não depende da ordem das linhas da fonte.
+ */
+export function keepHighestVote(votesByKey: Map<string, number>, key: string, votes: number): void {
+  const current = votesByKey.get(key);
+  if (current === undefined || votes > current) votesByKey.set(key, votes);
+}
+
 export function parseXrefs(tsv: string, options: ParseXrefsOptions = {}): XrefParseResult {
   const discardCeiling = options.discardCeiling ?? DEFAULT_DISCARD_CEILING;
 
@@ -160,8 +171,8 @@ export function parseXrefs(tsv: string, options: ParseXrefsOptions = {}): XrefPa
     );
   }
 
-  const edgeKeys = new Set<string>();
-  const deferredKeys = new Set<string>();
+  const edgeKeys = new Map<string, number>();
+  const deferredKeys = new Map<string, number>();
   let dataLines = 0;
   let negativeVoteLines = 0;
   let discardedOutOfCanon = 0;
@@ -181,7 +192,8 @@ export function parseXrefs(tsv: string, options: ParseXrefsOptions = {}): XrefPa
     if (!VOTES_RE.test(votesToken)) {
       throw new Error(`linha ${lineNumber}: voto não-inteiro: "${votesToken}"`);
     }
-    if (Number(votesToken) < 0) negativeVoteLines++;
+    const votes = Number(votesToken);
+    if (votes < 0) negativeVoteLines++;
 
     const from = parseRef(fromToken, lineNumber);
 
@@ -206,7 +218,7 @@ export function parseXrefs(tsv: string, options: ParseXrefsOptions = {}): XrefPa
         }
         for (let v = start.verse; v <= end.verse; v++) {
           const target = toId({ book: start.book, chapter: start.chapter, verse: v });
-          edgeKeys.add(`${source}\t${target}`);
+          keepHighestVote(edgeKeys, `${source}\t${target}`, votes);
         }
       } else {
         // Inter-capítulo/inter-livro: delega a expansão a N7. Guarda simétrica
@@ -218,7 +230,7 @@ export function parseXrefs(tsv: string, options: ParseXrefsOptions = {}): XrefPa
         }
         const target = toId(start);
         const targetEnd = toId(end);
-        deferredKeys.add(`${source}\t${target}\t${targetEnd}`);
+        keepHighestVote(deferredKeys, `${source}\t${target}\t${targetEnd}`, votes);
       }
     } else {
       const to = parseRef(toToken, lineNumber);
@@ -226,7 +238,7 @@ export function parseXrefs(tsv: string, options: ParseXrefsOptions = {}): XrefPa
         discardedOutOfCanon++;
         continue;
       }
-      edgeKeys.add(`${toId(from)}\t${toId(to)}`);
+      keepHighestVote(edgeKeys, `${toId(from)}\t${toId(to)}`, votes);
     }
   }
 
@@ -239,9 +251,9 @@ export function parseXrefs(tsv: string, options: ParseXrefsOptions = {}): XrefPa
     );
   }
 
-  const edges: Edge[] = Array.from(edgeKeys, (key) => {
+  const edges: Edge[] = Array.from(edgeKeys, ([key, votes]) => {
     const [sourceId, targetId] = key.split("\t") as [CanonicalId, CanonicalId];
-    return { sourceId, targetId, kind: "tsk" as const };
+    return { sourceId, targetId, kind: "tsk" as const, votes };
   });
   edges.sort(
     (a, b) =>
@@ -249,13 +261,13 @@ export function parseXrefs(tsv: string, options: ParseXrefsOptions = {}): XrefPa
       compareKeys(canonicalKey(a.targetId), canonicalKey(b.targetId)),
   );
 
-  const deferredRanges: XrefDeferredRange[] = Array.from(deferredKeys, (key) => {
+  const deferredRanges: XrefDeferredRange[] = Array.from(deferredKeys, ([key, votes]) => {
     const [sourceId, targetStartId, targetEndId] = key.split("\t") as [
       CanonicalId,
       CanonicalId,
       CanonicalId,
     ];
-    return { sourceId, targetStartId, targetEndId };
+    return { sourceId, targetStartId, targetEndId, votes };
   });
   deferredRanges.sort(
     (a, b) =>

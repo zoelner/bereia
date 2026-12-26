@@ -121,6 +121,7 @@ describe.skipIf(!databaseUp)("PgRetrieval — smoke das 4 operações (banco de 
 
     await sql.begin((tx) => tx.unsafe(readMigration("0000_init.sql")));
     await sql.begin((tx) => tx.unsafe(readMigration("0001_original_words_edition.sql")));
+    await sql.begin((tx) => tx.unsafe(readMigration("0002_phase2_retrieval.sql")));
 
     // --- fixture sintética (mock, marcada — nunca dado teológico real) -----
     // OBA_1_1: texto autorizado 'public', embedding EXATAMENTE no eixo 0 (mesmo

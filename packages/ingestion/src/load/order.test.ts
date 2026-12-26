@@ -95,7 +95,7 @@ function mockStrongsEntry(id: string, language: StrongsEntry["language"]): Stron
 }
 
 function mockEdge(sourceId: string, targetId: string, kind: Edge["kind"] = "tsk"): Edge {
-  return { sourceId, targetId, kind };
+  return { sourceId, targetId, kind, votes: kind === "tsk" ? 1 : null };
 }
 
 /** Embaralha de forma determinística por semente inteira (Fisher–Yates, RNG linear simples — só para o teste). */
@@ -517,10 +517,10 @@ describe("determinismo byte a byte: mesma entrada em ordens diferentes → mesma
     const [first, ...rest] = outputs;
     for (const output of rest) expect(output).toBe(first);
     expect(first).toMatchInlineSnapshot(`
-      "{"sourceId":"GEN_1_1","targetId":"JHN_1_1","kind":"tsk"}
-      {"sourceId":"GEN_1_1","targetId":"JHN_1_1","kind":"thematic"}
-      {"sourceId":"GEN_1_1","targetId":"REV_1_1","kind":"tsk"}
-      {"sourceId":"PSA_3_1","targetId":"GEN_1_1","kind":"tsk"}
+      "{"sourceId":"GEN_1_1","targetId":"JHN_1_1","kind":"tsk","votes":1}
+      {"sourceId":"GEN_1_1","targetId":"JHN_1_1","kind":"thematic","votes":null}
+      {"sourceId":"GEN_1_1","targetId":"REV_1_1","kind":"tsk","votes":1}
+      {"sourceId":"PSA_3_1","targetId":"GEN_1_1","kind":"tsk","votes":1}
       "
     `);
   });

@@ -35,6 +35,8 @@
  *   encerra 3João no v.14); refs como 2Co 13:14 RESOLVEM no mestre. O build FALHA
  *   ruidosamente se a taxa passar do teto (`DEFAULT_MAX_DISCARD_RATE`, ~0,5%)
  *   — indica drift de versificação/book-map, não residual esperado.
+ * - **Votos (ADR-011):** cada alvo expandido herda o voto do range; se o par já
+ *   existir (direto ou por outro range), vale o MAIOR voto — independe da ordem.
  * - **Precedência FK antes de self-loop:** o descarte por endpoint fora do
  *   mestre é a invariante de produto (toda edge aponta para ids existentes);
  *   ele é aplicado ANTES da remoção de self-loop. Uma edge `s==t` com `s` fora
@@ -43,7 +45,7 @@
  * ## Determinismo (requisito de produto — CLAUDE.md §1/§7)
  * - Índice do mestre ordenado internamente pelos comparadores do N4 — não
  *   confia na ordem de entrada.
- * - Pares candidatos deduplicados via `Set`; contagens independem da ordem de
+ * - Pares candidatos deduplicados via `Map`; contagens independem da ordem de
  *   iteração; saída final ordenada por `edgeSortKeyOf`/`compareEdgeKey` (N4).
  * - Invariante final asserida no teste: toda edge tem `sourceId`/`targetId ∈`
  *   inventário-mestre e `sourceId != targetId`.
@@ -51,7 +53,7 @@
 
 import { parseCanonicalId } from "@bereia/core";
 import type { CanonicalId, CanonicalRef, CanonicalVerse, Edge } from "@bereia/core";
-import type { XrefDeferredRange } from "../parsers/xrefs/parser.js";
+import { keepHighestVote, type XrefDeferredRange } from "../parsers/xrefs/parser.js";
 import {
   compareCanonicalRef,
   compareEdgeKey,
@@ -145,9 +147,14 @@ export function buildEdges(input: BuildEdgesInput): BuildEdgesResult {
   const masterSorted = sortDeterministic(inventory, compareCanonicalRef);
 
   // Pares candidatos únicos "source\ttarget": diretos (já deduplicados por N2)
-  // + expandidos dos deferredRanges. `Set` garante dedupe determinístico.
-  const candidates = new Set<string>();
-  for (const edge of edges) candidates.add(`${edge.sourceId}\t${edge.targetId}`);
+  // + expandidos dos deferredRanges, com o voto. `Map` garante dedupe determinístico.
+  const candidates = new Map<string, number>();
+  for (const edge of edges) {
+    if (edge.votes === null) {
+      throw new Error(`buildEdges: edge "tsk" sem voto: ${edge.sourceId} → ${edge.targetId}`);
+    }
+    keepHighestVote(candidates, `${edge.sourceId}\t${edge.targetId}`, edge.votes);
+  }
 
   let expandedFromDeferred = 0;
   let skippedTitlesInRanges = 0;
@@ -171,16 +178,16 @@ export function buildEdges(input: BuildEdgesInput): BuildEdgesResult {
         continue;
       }
       expandedFromDeferred++;
-      candidates.add(`${range.sourceId}\t${verse.id}`);
+      keepHighestVote(candidates, `${range.sourceId}\t${verse.id}`, range.votes);
     }
   }
 
   // Classificação única por par candidato: FK (invariante de produto) primeiro,
-  // self-loop depois. Determinística (contagens independem da iteração do Set).
+  // self-loop depois. Determinística (contagens independem da iteração do Map).
   const kept: Edge[] = [];
   let discardedOutOfMaster = 0;
   let selfLoopsRemoved = 0;
-  for (const key of candidates) {
+  for (const [key, votes] of candidates) {
     const [sourceId, targetId] = key.split("\t") as [CanonicalId, CanonicalId];
     if (!masterSet.has(sourceId) || !masterSet.has(targetId)) {
       discardedOutOfMaster++;
@@ -190,7 +197,7 @@ export function buildEdges(input: BuildEdgesInput): BuildEdgesResult {
       selfLoopsRemoved++;
       continue;
     }
-    kept.push({ sourceId, targetId, kind: "tsk" });
+    kept.push({ sourceId, targetId, kind: "tsk", votes });
   }
 
   const candidateEdges = candidates.size;

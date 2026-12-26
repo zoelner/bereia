@@ -43,9 +43,12 @@
  * não é nullable no port, então o "vazio" é a resposta análoga.
  *
  * ## Ordem de saída — total e estável
- * `hop` ascendente, depois `sourceId`, `targetId`, `kind` (ordem canônica de
- * string) — chave total (nunca há empate), logo determinística entre execuções
- * (§3.3/§4 do plano).
+ * `hop` ascendente, depois `votes` DESCENDENTE (ligação mais forte primeiro,
+ * ADR-011) e, só como critério fixo sem significado, `sourceId`, `targetId`,
+ * `kind` (ordem de string). A chave é total (nunca há empate), logo
+ * determinística entre execuções (§3.3/§4 do plano). Sem voto (`null`) conta
+ * como 0: abaixo das votadas a favor, acima das contestadas. Nenhuma edge é
+ * escondida por causa do voto.
  */
 
 import type postgres from "postgres";
@@ -121,6 +124,7 @@ const rawEdgeRowSchema = z.object({
   source_id: canonicalIdSchema,
   target_id: canonicalIdSchema,
   kind: z.enum(["tsk", "thematic", "manual"]),
+  votes: z.number().int().nullable(),
 });
 
 /**
@@ -195,10 +199,10 @@ async function queryCandidateEdges(
   sql: postgres.Sql,
   canonicalId: CanonicalId,
   reachedIds: readonly CanonicalId[],
-): Promise<{ source_id: string; target_id: string; kind: string }[]> {
+): Promise<{ source_id: string; target_id: string; kind: string; votes: number | null }[]> {
   const sources = [canonicalId, ...reachedIds];
-  return sql<{ source_id: string; target_id: string; kind: string }[]>`
-    SELECT source_id, target_id, kind
+  return sql<{ source_id: string; target_id: string; kind: string; votes: number | null }[]>`
+    SELECT source_id, target_id, kind, votes
     FROM edges
     WHERE target_id = ANY(${formatTextArrayLiteral([...reachedIds])}::text[])
       AND source_id = ANY(${formatTextArrayLiteral([...sources])}::text[])
@@ -249,12 +253,21 @@ export async function getCrossReferences(
     const sourceHop = parsed.source_id === parsedCanonicalId ? 0 : hopById.get(parsed.source_id);
     if (sourceHop === undefined) continue; // fonte fora do conjunto alcançado — não faz parte de nenhum caminho de menor hop
     if (sourceHop !== targetHop - 1) continue; // edge não pertence ao caminho de MENOR hop até o alvo
-    edges.push(edgeSchema.parse({ sourceId: parsed.source_id, targetId: parsed.target_id, kind: parsed.kind }));
+    edges.push(
+      edgeSchema.parse({
+        sourceId: parsed.source_id,
+        targetId: parsed.target_id,
+        kind: parsed.kind,
+        votes: parsed.votes,
+      }),
+    );
   }
 
   edges.sort((a, b) => {
     const hopDiff = (hopById.get(a.targetId) ?? 0) - (hopById.get(b.targetId) ?? 0);
     if (hopDiff !== 0) return hopDiff;
+    const votesDiff = (b.votes ?? 0) - (a.votes ?? 0);
+    if (votesDiff !== 0) return votesDiff;
     if (a.sourceId !== b.sourceId) return a.sourceId < b.sourceId ? -1 : 1;
     if (a.targetId !== b.targetId) return a.targetId < b.targetId ? -1 : 1;
     if (a.kind !== b.kind) return a.kind < b.kind ? -1 : 1;

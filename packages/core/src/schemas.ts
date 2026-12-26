@@ -67,6 +67,12 @@ export const edgeSchema = z.object({
   sourceId: canonicalIdSchema,
   targetId: canonicalIdSchema,
   kind: edgeKindSchema,
+  /**
+   * Saldo de votos da OpenBible (pode ser zero ou negativo = ligação contestada);
+   * `null` quando a origem não vota (`thematic`/`manual`). Mede popularidade entre
+   * leitores, NÃO correção doutrinária (ADR-011).
+   */
+  votes: z.number().int().nullable(),
 });
 export type Edge = z.infer<typeof edgeSchema>;
 

@@ -100,7 +100,11 @@ const databaseUp = await probeDatabaseUp(ADMIN_DATABASE_URL);
 const CORE_DRIZZLE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../core/drizzle");
 
 async function applyMigrations(sql: postgres.Sql): Promise<void> {
-  for (const fileName of ["0000_init.sql", "0001_original_words_edition.sql"]) {
+  for (const fileName of [
+    "0000_init.sql",
+    "0001_original_words_edition.sql",
+    "0002_phase2_retrieval.sql",
+  ]) {
     const sqlText = readFileSync(path.join(CORE_DRIZZLE_DIR, fileName), "utf8");
     await sql.begin((tx) => tx.unsafe(sqlText));
   }
@@ -130,6 +134,9 @@ const D = "LEV_1_1";
 const E = "LEV_1_2";
 const F = "LEV_1_3";
 const G = "LEV_1_5";
+
+/** Voto mock (negativo de propósito): o retrieval devolve o voto, mas NÃO filtra por ele (ADR-011). */
+const MOCK_VOTES = -7;
 
 const FIXTURE_VERSES: { id: string; book: string; chapter: number; verse: number }[] = [
   { id: A, book: "GEN", chapter: 1, verse: 1 },
@@ -188,8 +195,8 @@ describe.skipIf(!databaseUp)("getCrossReferences — integração (banco de test
     }
     for (const edge of FIXTURE_EDGES) {
       await sql`
-        INSERT INTO edges (source_id, target_id, kind)
-        VALUES (${edge.sourceId}, ${edge.targetId}, 'tsk')
+        INSERT INTO edges (source_id, target_id, kind, votes)
+        VALUES (${edge.sourceId}, ${edge.targetId}, 'tsk', ${MOCK_VOTES})
       `;
     }
   }, 30_000);
@@ -207,27 +214,27 @@ describe.skipIf(!databaseUp)("getCrossReferences — integração (banco de test
   it("default maxHops=1: só os vizinhos diretos (B e F), nunca C/D/E", async () => {
     const edges = await getCrossReferences(sql, A, { user: PUBLIC_USER });
     expect(edges).toEqual([
-      { sourceId: A, targetId: B, kind: "tsk" },
-      { sourceId: A, targetId: F, kind: "tsk" },
+      { sourceId: A, targetId: B, kind: "tsk", votes: MOCK_VOTES },
+      { sourceId: A, targetId: F, kind: "tsk", votes: MOCK_VOTES },
     ]);
   });
 
   it("maxHops=2: alcança C (via B) mas não D (precisaria de hop3)", async () => {
     const edges = await getCrossReferences(sql, A, { user: PUBLIC_USER, maxHops: 2 });
     expect(edges).toEqual([
-      { sourceId: A, targetId: B, kind: "tsk" },
-      { sourceId: A, targetId: F, kind: "tsk" },
-      { sourceId: B, targetId: C, kind: "tsk" },
+      { sourceId: A, targetId: B, kind: "tsk", votes: MOCK_VOTES },
+      { sourceId: A, targetId: F, kind: "tsk", votes: MOCK_VOTES },
+      { sourceId: B, targetId: C, kind: "tsk", votes: MOCK_VOTES },
     ]);
   });
 
   it("maxHops=3: alcança D; ciclo B→A não laça nem duplica A no resultado", async () => {
     const edges = await getCrossReferences(sql, A, { user: PUBLIC_USER, maxHops: 3 });
     expect(edges).toEqual([
-      { sourceId: A, targetId: B, kind: "tsk" },
-      { sourceId: A, targetId: F, kind: "tsk" },
-      { sourceId: B, targetId: C, kind: "tsk" },
-      { sourceId: C, targetId: D, kind: "tsk" },
+      { sourceId: A, targetId: B, kind: "tsk", votes: MOCK_VOTES },
+      { sourceId: A, targetId: F, kind: "tsk", votes: MOCK_VOTES },
+      { sourceId: B, targetId: C, kind: "tsk", votes: MOCK_VOTES },
+      { sourceId: C, targetId: D, kind: "tsk", votes: MOCK_VOTES },
     ]);
     // A nunca aparece como alvo — o ciclo B→A não "referencia de volta" a origem.
     expect(edges.some((edge) => edge.targetId === A)).toBe(false);
@@ -242,7 +249,7 @@ describe.skipIf(!databaseUp)("getCrossReferences — integração (banco de test
   it("menor-hop correto: F é alcançado em 1 hop (A→F) — a edge mais longa B→F NÃO aparece", async () => {
     const edges = await getCrossReferences(sql, A, { user: PUBLIC_USER, maxHops: 3 });
     const toF = edges.filter((edge) => edge.targetId === F);
-    expect(toF).toEqual([{ sourceId: A, targetId: F, kind: "tsk" }]);
+    expect(toF).toEqual([{ sourceId: A, targetId: F, kind: "tsk", votes: MOCK_VOTES }]);
   });
 
   it("verso não autorizado não vaza: E (authorized_levels=['curated']) some da lista para o usuário 'public'", async () => {
@@ -284,7 +291,7 @@ describe.skipIf(!databaseUp)("getCrossReferences — integração (banco de test
   it("com E autorizado, a ponte se reabre: G aparece no hop2 (A→E→G)", async () => {
     const bothLevelsUser: User = { id: "user-mock-4", accessLevels: ["public", "curated"] };
     const edges = await getCrossReferences(sql, A, { user: bothLevelsUser, maxHops: 2 });
-    expect(edges).toContainEqual({ sourceId: E, targetId: G, kind: "tsk" });
+    expect(edges).toContainEqual({ sourceId: E, targetId: G, kind: "tsk", votes: MOCK_VOTES });
     expect(edges.some((edge) => edge.targetId === G)).toBe(true);
   });
 
@@ -305,6 +312,35 @@ describe.skipIf(!databaseUp)("getCrossReferences — integração (banco de test
     await expect(
       getCrossReferences(sql, A, { user: PUBLIC_USER, maxHops: 3, maxVisitedNodes: DEFAULT_MAX_VISITED_NODES }),
     ).resolves.not.toThrow();
+  });
+
+  it("dentro do mesmo hop: mais votos primeiro, sem voto conta 0, contestada por último; empate cai no id", async () => {
+    // Fonte própria (EXO_2_*) para não alterar o grafo dos demais testes.
+    const source = "EXO_2_1";
+    const votesByTarget: [string, number | null][] = [
+      ["EXO_2_2", -5],
+      ["EXO_2_3", null],
+      ["EXO_2_4", 9],
+      ["EXO_2_5", 30],
+      ["EXO_2_6", 9],
+    ];
+    for (const id of [source, ...votesByTarget.map(([target]) => target)]) {
+      await sql`INSERT INTO canonical_verses (id, book, chapter, verse) VALUES (${id}, 'EXO', 2, ${Number(id.split("_")[2])})`;
+      await sql`
+        INSERT INTO verse_texts (canonical_id, translation, text, authorized_levels)
+        VALUES (${id}, 'KJV', 'mock texto placeholder', '{public}')
+      `;
+    }
+    for (const [target, votes] of votesByTarget) {
+      await sql`
+        INSERT INTO edges (source_id, target_id, kind, votes)
+        VALUES (${source}, ${target}, ${votes === null ? "manual" : "tsk"}, ${votes})
+      `;
+    }
+    const edges = await getCrossReferences(sql, source, { user: PUBLIC_USER });
+    expect(edges.map((e) => e.targetId)).toEqual(["EXO_2_5", "EXO_2_4", "EXO_2_6", "EXO_2_3", "EXO_2_2"]);
+    const strongest = await getCrossReferences(sql, source, { user: PUBLIC_USER, limit: 2 });
+    expect(strongest.map((e) => e.votes)).toEqual([30, 9]); // o corte mantém as mais fortes
   });
 
   it("canonicalId inexistente devolve []", async () => {
@@ -347,6 +383,13 @@ describe.skipIf(!realDataLoaded)("getCrossReferences — sanidade contra o compo
     const edges = await getCrossReferences(realSql, "GEN_1_1", { user: PUBLIC_USER });
     expect(edges.length).toBeGreaterThan(0);
     expect(edges.every((edge) => edge.sourceId === "GEN_1_1")).toBe(true);
+  });
+
+  it("MAT_17_20 (grão de mostarda): a ligação mais votada, LUK_17_6, vem primeiro", async () => {
+    const edges = await getCrossReferences(realSql, "MAT_17_20", { user: PUBLIC_USER });
+    expect(edges[0]?.targetId).toBe("LUK_17_6");
+    const votes = edges.map((edge) => edge.votes ?? 0);
+    expect(votes).toEqual([...votes].sort((a, b) => b - a));
   });
 
   it("2 execuções idênticas contra o dado real", async () => {

@@ -1,5 +1,6 @@
 import {
   boolean,
+  index,
   integer,
   pgEnum,
   pgTable,
@@ -13,6 +14,9 @@ import {
 /**
  * Projeção relacional da fonte de verdade (JSONL em data/canonical/).
  * O banco é descartável e reconstruível; o JSONL manda.
+ *
+ * As colunas de `canonical_id` e `translation` têm `COLLATE "C"` no banco (migration
+ * 0002, ADR-012); o `text()` do Drizzle não expressa isso, então a regra vive no `.sql`.
  */
 
 export const canonStatusEnum = pgEnum("canon_status", ["protestant", "deuterocanonical"]);
@@ -94,8 +98,12 @@ export const edges = pgTable(
       .notNull()
       .references(() => canonicalVerses.id),
     kind: edgeKindEnum("kind").notNull(),
+    votes: integer("votes"), // saldo OpenBible (pode ser negativo); null p/ origens sem voto (ADR-011)
   },
-  (table) => [primaryKey({ columns: [table.sourceId, table.targetId, table.kind] })],
+  (table) => [
+    primaryKey({ columns: [table.sourceId, table.targetId, table.kind] }),
+    index("edges_target_id_idx").on(table.targetId),
+  ],
 );
 
 /** Projeção do log append-only de curadoria (curation.jsonl é a fonte de verdade). */
