@@ -469,6 +469,25 @@ describe.skipIf(!databaseUp)("integração real — load Postgres (banco de test
     },
   );
 
+  it("estatísticas do planner ficam atualizadas ao fim do load, sem depender do autovacuum", { timeout: 30_000 }, async () => {
+    const dataDir = makeTmpDir("bereia-n10-int-analyze-");
+    const canonicalDir = path.join(dataDir, "canonical");
+    writeCanonicalFixture(canonicalDir);
+
+    await loadPostgres({ dataDir, canonicalDir, databaseUrl: testDatabaseUrl });
+
+    const analyzed = await verifier<{ tablename: string }[]>`
+      SELECT DISTINCT tablename FROM pg_stats WHERE schemaname = 'public'
+    `;
+    expect(analyzed.map((row) => row.tablename).sort()).toEqual([
+      "canonical_verses",
+      "edges",
+      "original_words",
+      "strongs",
+      "verse_texts",
+    ]);
+  });
+
   it("explode quando o derivado tem linha órfã (não chega a tocar o banco)", { timeout: 30_000 }, async () => {
     const dataDir = makeTmpDir("bereia-n10-int-orphan-");
     const canonicalDir = path.join(dataDir, "canonical");

@@ -522,6 +522,12 @@ export async function loadPostgres(options: LoadPostgresOptions): Promise<LoadPo
       await bulkInsert(exec, "strongs", STRONGS_COLUMNS, data.strongsEntries.map(strongsRow), {});
       await bulkInsert(exec, "original_words", ORIGINAL_WORDS_COLUMNS, data.originalWords.map(originalWordRow), {});
       await bulkInsert(exec, "edges", EDGES_COLUMNS, data.edges.map(edgeRow), EDGES_CASTS);
+
+      // Sem estatísticas frescas o planner erra feio a CTE recursiva de
+      // cross-references (maxHops=3 no corpus real: ~46s sem, <1s com) até o
+      // autovacuum passar. Dentro da transação, dado e estatísticas ficam
+      // visíveis juntos no commit. Só afeta o plano, nunca o resultado.
+      await tx`ANALYZE canonical_verses, verse_texts, strongs, original_words, edges`;
     });
   } finally {
     await sql.end();
